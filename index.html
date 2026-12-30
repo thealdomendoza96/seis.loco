@@ -1,0 +1,2251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>6 Loco - Baraja Española 48 Cartas · Multijugador</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Firebase Compat SDK v10.12.2 -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <style>
+    :root {
+      --felt-dark: #0b3b24;
+      --felt-light: #135837;
+      --wood-dark: #3a1f0d;
+      --gold: #d4af37;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #082919;
+      color: #f8fafc;
+      user-select: none;
+      overflow-x: hidden;
+    }
+
+    .font-display {
+      font-family: 'Cinzel', serif;
+    }
+
+    /* Textura de tapete clásico */
+    .felt-bg {
+      background-color: var(--felt-light);
+      background-image: 
+        radial-gradient(circle at 50% 45%, rgba(25, 115, 72, 0.65) 0%, rgba(9, 46, 28, 0.95) 100%),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 4px);
+    }
+
+    /* Naipe Español con textura de papel marfil y relieve */
+    .spanish-card {
+      background:
+        radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.9) 0%, rgba(253, 248, 232, 0.92) 55%, rgba(238, 226, 198, 0.98) 100%),
+        repeating-linear-gradient(0deg, rgba(160, 130, 80, 0.03) 0px, rgba(160, 130, 80, 0.03) 1px, transparent 1px, transparent 3px);
+      border: 1.5px solid #bfa97a;
+      border-radius: 0.55rem;
+      box-shadow: 0 3px 7px rgba(0,0,0,0.42), inset 0 0 0 2px #fffef9, inset 0 0 8px rgba(180, 145, 80, 0.14);
+      color: #1e293b;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Pinta interior tradicional española (con interrupciones por palo) */
+    .spanish-card::after {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border: 1.2px solid rgba(154, 120, 62, 0.58);
+      border-radius: 0.35rem;
+      pointer-events: none;
+    }
+
+    /* Cortaduras auténticas de la pinta española */
+    .pinta-copas::after {
+      border-top-style: dashed;
+      border-bottom-style: dashed;
+    }
+    .pinta-espadas::after {
+      border-style: dashed;
+    }
+    .pinta-bastos::after {
+      border-style: dotted;
+      border-width: 1.5px;
+    }
+
+    /* Carta de figura (10 Sota, 11 Caballo, 12 Rey) con halo real */
+    .card-court {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(254, 243, 199, 0.95) 0%, rgba(244, 231, 197, 0.98) 100%);
+    }
+
+    /* Carta válida para jugar */
+    .card-playable {
+      cursor: pointer;
+      border: 2px solid #eab308;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.8), 0 6px 12px rgba(0,0,0,0.45);
+      transform: translateY(-8px);
+      touch-action: manipulation;
+    }
+
+    @media (hover: hover) {
+      .card-playable:hover {
+        transform: translateY(-18px) scale(1.06);
+        box-shadow: 0 0 22px rgba(250, 204, 21, 0.95), 0 12px 20px rgba(0,0,0,0.55);
+        z-index: 30;
+      }
+    }
+
+    .card-playable:active {
+      transform: translateY(-12px) scale(0.97);
+    }
+
+    .card-disabled {
+      filter: brightness(0.84) contrast(0.95);
+      cursor: not-allowed;
+    }
+
+    @keyframes placeCardAnim {
+      0% { transform: scale(1.3) translateY(12px); opacity: 0.4; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .card-placed-anim {
+      animation: placeCardAnim 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .last-played-ring {
+      box-shadow: 0 0 0 2.5px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.85) !important;
+    }
+
+    .board-scroll::-webkit-scrollbar {
+      height: 6px;
+    }
+    .board-scroll::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 999px;
+    }
+    .board-scroll::-webkit-scrollbar-thumb {
+      background: rgba(212, 175, 55, 0.45);
+      border-radius: 999px;
+    }
+
+    .card-back {
+      background-color: #8b1e24;
+      background-image: 
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0, rgba(255,255,255,0.08) 3px, transparent 3px, transparent 8px),
+        repeating-linear-gradient(-45deg, rgba(255,255,255,0.08) 0, rgba(255,255,255,0.08) 3px, transparent 3px, transparent 8px);
+      border: 1.5px solid #f8fafc;
+      border-radius: 0.35rem;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.45);
+    }
+
+    @keyframes pulseGold {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.65); }
+      50% { box-shadow: 0 0 0 8px rgba(250, 204, 21, 0); }
+    }
+    .active-turn-badge {
+      animation: pulseGold 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col felt-bg">
+
+  <!-- Barra Superior -->
+  <header class="w-full max-w-full bg-[#241308]/95 border-b-2 border-[#d4af37]/50 px-2 sm:px-6 py-2 flex items-center justify-between gap-1 shadow-lg z-40">
+    <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-amber-950 font-display font-extrabold text-lg sm:text-xl shadow-md border border-amber-200 shrink-0">
+        6
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="font-display text-base sm:text-xl font-bold text-amber-300 tracking-wide leading-tight shrink-0">6 LOCO</h1>
+          <!-- Indicador de estado de conexión en tiempo real con Firebase -->
+          <span id="firebaseStatusBadge" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-semibold bg-amber-950/90 border border-amber-500/40 text-amber-200 shrink-0">
+            <span id="firebaseStatusDot" class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="firebaseStatusText">En vivo</span>
+          </span>
+        </div>
+        <p class="text-[11px] text-amber-100/70 hidden sm:block">Baraja Española · 48 Cartas · Hasta 8 Jugadores</p>
+      </div>
+    </div>
+
+    <!-- Indicador de última jugada / estado -->
+    <div id="statusBanner" class="hidden lg:flex items-center gap-2 bg-black/40 border border-amber-400/30 px-4 py-1.5 rounded-full text-sm text-amber-100">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span id="statusText">Listo para jugar</span>
+    </div>
+
+    <!-- Botones de Acción -->
+    <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+      <!-- Botón de Sala Activa -->
+      <button id="btnHeaderRoom" onclick="copyInviteLink()" class="hidden px-2 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/40 text-emerald-200 text-[11px] sm:text-xs font-bold transition flex items-center gap-1 active:scale-95" title="Copiar enlace de invitación">
+        <span id="headerRoomCode" class="text-amber-300 tracking-wider">----</span>
+        <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+      </button>
+
+      <button id="btnSound" onclick="toggleSound()" title="Activar/Silenciar sonido" class="p-1.5 sm:p-2 rounded-lg bg-amber-950/80 hover:bg-amber-900 border border-amber-500/30 text-amber-200 transition active:scale-95">
+        <svg id="iconSoundOn" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+        </svg>
+        <svg id="iconSoundOff" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+        </svg>
+      </button>
+
+      <button onclick="openRulesModal()" class="px-2 py-1.5 rounded-lg bg-amber-950/80 hover:bg-amber-900 border border-amber-500/30 text-amber-200 text-[11px] sm:text-sm font-medium transition flex items-center gap-1 active:scale-95">
+        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01"/>
+        </svg>
+        <span class="hidden xs:inline sm:inline">Reglas</span>
+      </button>
+
+      <button onclick="openLobbyModal()" class="px-2 sm:px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-amber-950 font-semibold text-[11px] sm:text-sm shadow transition active:scale-95">
+        Salas
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Flotante -->
+  <div id="toastNotification" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+    <div class="bg-slate-900/95 border border-amber-400/70 text-amber-100 px-4 py-2 rounded-full shadow-2xl text-xs sm:text-sm font-medium flex items-center gap-2">
+      <span id="toastIcon">✨</span>
+      <span id="toastMsg">Mensaje</span>
+    </div>
+  </div>
+
+  <!-- MESA DE JUEGO PRINCIPAL -->
+  <main class="flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-2 sm:px-4 py-2 sm:py-3 gap-2">
+    
+    <!-- 1. Área de Rivales -->
+    <section id="opponentsArea" class="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 min-h-[48px]">
+      <!-- Se renderiza dinámicamente -->
+    </section>
+
+    <!-- Banner Flotante de Comentarios Familiares en Vivo -->
+    <div id="familyChatBanner" class="hidden mx-auto max-w-xl w-full bg-gradient-to-r from-amber-950/95 via-[#3d210d]/95 to-amber-950/95 border border-amber-400/70 rounded-xl px-3 py-1.5 shadow-lg flex items-center justify-center gap-2 text-xs sm:text-sm text-amber-100 transition-all">
+      <span id="familyChatAvatar" class="text-base sm:text-lg shrink-0">💬</span>
+      <div class="truncate">
+        <span id="familyChatSender" class="font-bold text-amber-300">Familia:</span>
+        <span id="familyChatText" class="italic ml-1">"Pongan el 6 chulos sin H"</span>
+      </div>
+    </div>
+
+    <!-- 2. Tablero Central -->
+    <!-- 2. Tablero Central (Vista móvil compacta sin scroll + Vista amplia en escritorio) -->
+    <section class="bg-[#0a3320]/90 border-2 sm:border-4 border-[#3a1f0d] rounded-2xl p-2 sm:p-4 shadow-2xl relative">
+      <div class="flex items-center justify-between mb-1.5 px-1 gap-2">
+        <span class="text-[10px] sm:text-[11px] uppercase tracking-wider font-semibold text-amber-300/85 shrink-0">Mesa (1 al 12)</span>
+        <span id="mobileStatusText" class="lg:hidden text-[11px] font-medium text-amber-100 truncate">Esperando inicio...</span>
+      </div>
+
+      <!-- Vista Móvil: 4 carriles verticales sin scroll horizontal (Muestra extremos jugables + escalera completa en miniatura) -->
+      <div id="mobileBoardLanes" class="md:hidden space-y-1.5">
+        <!-- Se renderiza dinámicamente -->
+      </div>
+
+      <!-- Vista Tablet / Escritorio: 12 columnas completas -->
+      <div id="boardLanes" class="hidden md:block space-y-2">
+        <!-- 4 Carriles: Oros, Copas, Espadas, Bastos -->
+      </div>
+    </section>
+
+    <!-- 3. Zona del Jugador Local (Controles + Mano de Cartas) -->
+    <section class="bg-black/35 border border-amber-400/25 rounded-2xl p-2.5 sm:p-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2">
+          <span id="humanTurnDot" class="w-3 h-3 rounded-full bg-amber-500 shrink-0"></span>
+          <p id="humanPrompt" class="text-xs sm:text-sm font-medium text-amber-100">
+            Inicia o únete a una sala para repartir cartas.
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <span id="humanCardCountBadge" class="text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 px-2.5 py-1 rounded-full">
+            0 cartas
+          </span>
+
+          <button id="btnHint" onclick="highlightBestMove()" class="hidden px-3 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 text-white text-xs font-semibold transition active:scale-95">
+            💡 Sugerir
+          </button>
+
+          <button id="btnPass" onclick="humanPassTurn()" disabled class="w-full sm:w-auto px-4 py-2 rounded-lg font-bold text-sm bg-slate-700/60 text-slate-400 border border-slate-600/50 cursor-not-allowed transition">
+            Yo Pacho
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de Comentarios Preestablecidos -->
+      <div class="mb-2 pt-1.5 border-t border-white/10">
+        <div id="quickChatBar" class="flex items-center gap-1.5 overflow-x-auto board-scroll pb-1">
+          <span class="text-[10px] uppercase tracking-wider font-bold text-amber-300/80 shrink-0">💬 Decir:</span>
+          <button type="button" onclick="sendQuickChat('Pongan el 6 chulos sin H')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-medium text-amber-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">Pongan el 6 chulos sin H</button>
+          <button type="button" onclick="sendQuickChat('Ya pongan oros')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-medium text-amber-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">Ya pongan oros</button>
+          <button type="button" onclick="sendQuickChat('Ya pongan bastos')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[11px] font-medium text-emerald-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">Ya pongan bastos</button>
+          <button type="button" onclick="sendQuickChat('Ya pongan espadas')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[11px] font-medium text-sky-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">Ya pongan espadas</button>
+          <button type="button" onclick="sendQuickChat('Ya pongan copas')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[11px] font-medium text-rose-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">Ya pongan copas</button>
+          <button type="button" onclick="sendQuickChat('El último de $10 pesos')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-medium text-amber-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">El último de $10 pesos</button>
+          <button type="button" onclick="sendQuickChat('Dulce cara de perro chato')" class="quick-chat-btn shrink-0 px-2.5 py-1 rounded-full bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/40 text-[11px] font-medium text-purple-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">🐶 Dulce cara de perro chato</button>
+        </div>
+      </div>
+
+      <!-- Mano de Cartas del Jugador -->
+      <div id="playerHand" class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 min-h-[105px] sm:min-h-[120px] pt-2 pb-1">
+        <!-- Cartas del jugador -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL PRINCIPAL: LOBBY MULTIJUGADOR EN FAMILIA Y MODO LOCAL -->
+  <div id="lobbyModal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-gradient-to-b from-[#174d33] to-[#0c2e1e] border-2 border-amber-400/60 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl text-center relative my-auto">
+      <div class="w-14 h-14 mx-auto mb-2 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 flex items-center justify-center text-amber-950 font-display font-extrabold text-2xl shadow-lg border-2 border-amber-100">
+        6
+      </div>
+      <h2 class="font-display text-2xl sm:text-3xl font-bold text-amber-300 mb-0.5">6 LOCO</h2>
+      <p class="text-xs sm:text-sm text-amber-100/80 mb-4">Baraja española de 48 cartas (1 al 12) · Abre en el 6</p>
+
+      <!-- VISTA 1: ENTRADA / CREAR O UNIRSE A SALA -->
+      <div id="lobbyEntryView" class="space-y-4 text-left">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1.5">
+            1. Elige tu Avatar y Apodo
+          </label>
+          <div class="flex justify-between gap-1.5 mb-2">
+            <button type="button" onclick="selectAvatar('😎')" data-avatar="😎" class="avatar-btn flex-1 py-1.5 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-lg transition">😎</button>
+            <button type="button" onclick="selectAvatar('🤠')" data-avatar="🤠" class="avatar-btn flex-1 py-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-lg transition">🤠</button>
+            <button type="button" onclick="selectAvatar('👵')" data-avatar="👵" class="avatar-btn flex-1 py-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-lg transition">👵</button>
+            <button type="button" onclick="selectAvatar('🐶')" data-avatar="🐶" class="avatar-btn flex-1 py-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-lg transition">🐶</button>
+            <button type="button" onclick="selectAvatar('🌹')" data-avatar="🌹" class="avatar-btn flex-1 py-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-lg transition">🌹</button>
+          </div>
+          <input type="text" id="inputNickname" maxlength="16" oninput="onNicknameInput()" placeholder="Tu nombre (ej. Tío Aldo, Sofía...)" class="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-amber-400/40 text-white placeholder-amber-200/40 focus:outline-none focus:border-amber-300 text-sm font-medium">
+        </div>
+
+        <!-- Botón Crear Sala -->
+        <div class="pt-1">
+          <button type="button" id="btnCreateRoom" onclick="createFirebaseRoom()" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-amber-950 font-display font-bold text-base shadow-lg transition active:scale-95 flex items-center justify-center gap-2">
+            <span>👨‍👩‍👧‍👦 Crear Sala Familiar</span>
+          </button>
+        </div>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-amber-400/25"></div>
+          <span class="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-amber-200/60">O únete con código</span>
+          <div class="flex-grow border-t border-amber-400/25"></div>
+        </div>
+
+        <!-- Unirse con Código -->
+        <div class="flex gap-2">
+          <input type="text" id="inputRoomCode" maxlength="6" placeholder="CÓDIGO" class="w-1/2 px-3 py-2.5 rounded-xl bg-black/40 border border-amber-400/40 text-center uppercase tracking-widest font-display font-bold text-amber-300 placeholder-amber-200/30 focus:outline-none focus:border-amber-300 text-base">
+          <button type="button" id="btnJoinRoom" onclick="joinFirebaseRoom()" class="w-1/2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow transition active:scale-95">
+            Unirse a Sala
+          </button>
+        </div>
+
+        <!-- Aviso si se detectó ?sala=XXXX en la URL -->
+        <div id="urlInviteNotice" class="hidden bg-emerald-950/90 border border-emerald-400/50 rounded-xl p-2.5 text-center text-xs text-emerald-200">
+          ¡Invitación detectada! Escribe tu apodo arriba y pulsa <strong>Unirse a Sala</strong>.
+        </div>
+
+        <!-- Respaldo Modo Local sin internet -->
+        <div class="pt-2 border-t border-white/10">
+          <button type="button" onclick="openSoloLocalConfig()" class="w-full py-2.5 rounded-xl bg-black/40 hover:bg-black/60 border border-amber-400/30 text-amber-200/90 text-xs font-semibold transition">
+            🤖 Jugar Solo vs Bots (Modo Local sin internet)
+          </button>
+        </div>
+      </div>
+
+      <!-- VISTA 2: SALA DE ESPERA CONECTADA EN TIEMPO REAL -->
+      <div id="lobbyWaitingView" class="hidden space-y-3.5 text-left">
+        <!-- Tarjeta de Invitación y Enlace Compartible -->
+        <div class="bg-black/45 border border-amber-400/45 rounded-xl p-3 text-center">
+          <div class="text-[11px] uppercase tracking-wider text-amber-200/75">Código de Sala Familiar</div>
+          <div id="displayRoomCode" class="font-display text-3xl font-extrabold text-amber-300 tracking-[0.2em] my-1">----</div>
+          
+          <div class="grid grid-cols-2 gap-2 mt-2">
+            <button type="button" onclick="copyInviteLink()" class="py-2 px-2.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-100 text-xs font-semibold transition flex items-center justify-center gap-1.5 active:scale-95">
+              <span>📋 Copiar enlace</span>
+            </button>
+            <button type="button" onclick="shareViaWhatsApp()" class="py-2 px-2.5 rounded-lg bg-[#25D366]/25 hover:bg-[#25D366]/40 border border-[#25D366]/60 text-emerald-100 text-xs font-semibold transition flex items-center justify-center gap-1.5 active:scale-95">
+              <span>💬 WhatsApp</span>
+            </button>
+          </div>
+
+          <!-- Nota informativa si corre dentro de iframe local (about:srcdoc o blob:) -->
+          <div id="iframeHostWarning" class="hidden mt-2.5 p-2 rounded-lg bg-amber-950/90 border border-amber-500/40 text-[11px] text-amber-200 leading-snug text-left">
+            <strong>Nota de vista previa:</strong> Estás viendo el juego en un marco local. Cuando guardes este archivo como <code>index.html</code> y lo subas a <strong>Netlify</strong> o <strong>GitHub Pages</strong>, el enlace generado será público para toda tu familia.
+          </div>
+        </div>
+
+        <!-- Lista de Jugadores en Sala -->
+        <div>
+          <div class="flex items-center justify-between text-xs font-semibold text-amber-300 mb-1.5">
+            <span>JUGADORES EN LA MESA (2 a 8)</span>
+            <span id="roomPlayerCountBadge">1 / 8</span>
+          </div>
+          <div id="roomPlayersList" class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+            <!-- Jugadores conectados -->
+          </div>
+        </div>
+
+        <!-- Controles exclusivos del Anfitrión -->
+        <div id="hostSettingsPanel" class="hidden space-y-2.5 bg-black/35 border border-white/10 rounded-xl p-3">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-1">
+              ¿Quién abre la partida?
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="btnStartOros5" onclick="setRoomStartMode('oros6')" class="py-1.5 px-2 rounded-lg border-2 border-amber-400 bg-amber-500/30 text-[11px] font-semibold text-amber-200 transition">
+                Quien tenga 6 de Oros
+              </button>
+              <button type="button" id="btnStartAny5" onclick="setRoomStartMode('any6')" class="py-1.5 px-2 rounded-lg border border-amber-400/30 bg-black/30 text-[11px] font-medium text-amber-100/80 transition">
+                Cualquier 6 al azar
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-xs text-amber-100">Bots en la mesa:</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="removeBotFromRoom()" class="px-2.5 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold">- Bot</button>
+              <button type="button" onclick="addBotToRoom()" class="px-2.5 py-1 rounded-lg bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-400/40 text-emerald-200 text-xs font-bold">+ Bot</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="guestWaitingBanner" class="hidden text-center py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-200">
+          Esperando a que el anfitrión reparta las cartas...
+        </div>
+
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="leaveFirebaseRoom()" class="px-3.5 py-3 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-semibold text-xs sm:text-sm transition">
+            Salir
+          </button>
+          <button type="button" id="btnHostStartMatch" onclick="hostStartFirebaseMatch()" disabled class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 disabled:opacity-40 disabled:cursor-not-allowed text-amber-950 font-display font-bold text-sm sm:text-base shadow-xl transition active:scale-95">
+            ¡REPARTIR CARTAS!
+          </button>
+        </div>
+      </div>
+
+      <!-- VISTA 3: CONFIGURACIÓN MODO LOCAL SOLO VS BOTS -->
+      <div id="soloLocalView" class="hidden space-y-4 text-left">
+        <div class="flex items-center justify-between border-b border-amber-400/20 pb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Modo Local (Sin Internet)</span>
+          <button type="button" onclick="backToLobbyEntry()" class="text-xs text-amber-200 underline hover:text-white">← Volver</button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2">
+            Número de Jugadores (48 Cartas)
+          </label>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" onclick="selectSoloCount(2)" data-count="2" class="solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">2</div>
+              <div class="text-[10px] text-amber-200/75">24 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(3)" data-count="3" class="solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">3</div>
+              <div class="text-[10px] text-amber-200/75">16 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(4)" data-count="4" class="solo-count-btn py-2 px-1.5 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-center transition">
+              <div class="font-bold text-sm text-amber-300">4</div>
+              <div class="text-[10px] text-amber-100">12 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(5)" data-count="5" class="solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">5</div>
+              <div class="text-[10px] text-amber-200/75">9-10 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(6)" data-count="6" class="solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">6</div>
+              <div class="text-[10px] text-amber-200/75">8 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(7)" data-count="7" class="solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">7</div>
+              <div class="text-[10px] text-amber-200/75">6-7 c/u</div>
+            </button>
+            <button type="button" onclick="selectSoloCount(8)" data-count="8" class="solo-count-btn col-span-2 py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition">
+              <div class="font-bold text-sm text-white">8 Jugadores</div>
+              <div class="text-[10px] text-amber-200/75">6 cartas c/u</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2">
+            Regla de Inicio
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectSoloRule('oros6')" id="soloRuleOros5" class="py-2 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-xs font-semibold text-amber-200 transition">
+              6 de Oros empieza
+            </button>
+            <button type="button" onclick="selectSoloRule('any6')" id="soloRuleAny5" class="py-2 px-3 rounded-xl border border-amber-400/30 bg-black/30 text-xs font-medium text-amber-100/80 transition">
+              Cualquier 6 al azar
+            </button>
+          </div>
+        </div>
+
+        <button type="button" onclick="startLocalSoloGame()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-amber-950 font-display font-bold text-base shadow-xl transition active:scale-95">
+          ¡EMPEZAR PARTIDA LOCAL!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE REGLAS -->
+  <div id="rulesModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-[#123d28] border-2 border-amber-400/50 rounded-2xl max-w-lg w-full p-6 shadow-2xl text-amber-50 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-amber-400/30 pb-3 mb-4">
+        <h3 class="font-display text-xl font-bold text-amber-300">Reglas del 6 Loco</h3>
+        <button onclick="closeRulesModal()" class="text-amber-200 hover:text-white p-1">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <ul class="space-y-3 text-sm text-amber-100/90 leading-relaxed">
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">1.</span>
+          <span><strong>Baraja Completa de 48 Cartas:</strong> Se juega con Oros, Copas, Espadas y Bastos numerados del <strong>1 al 12</strong> (incluyendo el <strong>8</strong>, <strong>9</strong>, <strong>10 Sota</strong>, <strong>11 Caballo</strong> y <strong>12 Rey</strong>) para permitir mesas familiares de hasta <strong>8 jugadores</strong>.</span>
+        </li>
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">2.</span>
+          <span><strong>Reparto Equitativo:</strong> Se reparten las 48 cartas entre todos los jugadores (ej. 12 cartas c/u entre 4, 8 cartas c/u entre 6, o 6 cartas c/u entre 8).</span>
+        </li>
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">3.</span>
+          <span><strong>Apertura en el 6:</strong> Al ser 48 cartas, la mitad exacta es el <strong>6</strong>. Inicia el jugador que tenga el <strong>6 de Oros</strong> (o el 6 designado), colocándolo en el centro de su fila.</span>
+        </li>
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">4.</span>
+          <span><strong>Escaleras Continuas:</strong> En tu turno puedes bajar <strong>cualquier 6</strong> para abrir ese palo, o continuar un palo ya abierto poniendo la carta inmediata hacia arriba (7, 8, 9, 10, 11, 12) o hacia abajo (5, 4, 3, 2, 1).</span>
+        </li>
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">5.</span>
+          <span><strong>Obligación y Paso:</strong> Si tienes una carta válida, estás obligado a jugarla. Solo puedes pulsar <em>"Yo Pacho"</em> cuando no tengas ninguna jugada posible.</span>
+        </li>
+        <li class="flex gap-2.5">
+          <span class="text-amber-400 font-bold">6.</span>
+          <span><strong>Victoria:</strong> ¡Gana el primer jugador que se quede sin cartas en su mano!</span>
+        </li>
+      </ul>
+      <button onclick="closeRulesModal()" class="mt-6 w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-amber-950 font-bold transition">
+        ¡Entendido!
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL DE VICTORIA / PODIO -->
+  <div id="victoryModal" class="hidden fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-gradient-to-b from-[#1a5438] to-[#0a2618] border-2 border-amber-400 rounded-2xl max-w-md w-full p-6 shadow-2xl text-center">
+      <div id="victoryIcon" class="text-5xl mb-2">🏆</div>
+      <h2 id="victoryTitle" class="font-display text-2xl sm:text-3xl font-extrabold text-amber-300 mb-1">¡VICTORIA!</h2>
+      <p id="victorySubtitle" class="text-sm text-amber-100/85 mb-5">Has vaciado tu mano antes que nadie.</p>
+
+      <div class="bg-black/35 border border-amber-400/25 rounded-xl p-3 mb-6 text-left">
+        <div class="text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-2">Clasificación Final</div>
+        <div id="standingsList" class="space-y-2 text-sm">
+          <!-- Podio -->
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="openLobbyModal()" class="flex-1 py-3 rounded-xl bg-black/40 hover:bg-black/60 border border-amber-400/40 text-amber-200 font-semibold text-sm transition">
+          Volver a Salas
+        </button>
+        <button id="btnRematch" onclick="handleRematchClick()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-amber-950 font-bold text-sm shadow-lg transition">
+          Revancha
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. CONFIGURACIÓN DE FIREBASE REALTIME DATABASE
+    // ==========================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAB34G1lYhfe3I070zSfd8FLJ5sL0UoKl8",
+      authDomain: "loco-f8291.firebaseapp.com",
+      databaseURL: "https://loco-f8291-default-rtdb.firebaseio.com",
+      projectId: "loco-f8291",
+      storageBucket: "loco-f8291.firebasestorage.app",
+      messagingSenderId: "420644635664",
+      appId: "1:420644635664:web:2aabce609cffd68e637695"
+    };
+
+    let db = null;
+    try {
+      if (typeof firebase !== 'undefined') {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        db = firebase.database();
+      }
+    } catch (err) {
+      console.warn('Error inicializando Firebase:', err);
+    }
+
+    // ==========================================
+    // 2. CONSTANTES DE BARAJA (48 CARTAS) Y ESTADO GLOBAL
+    // ==========================================
+    const SUITS = [
+      {
+        id: 'oros',
+        name: 'Oros',
+        color: '#b45309',
+        pintaClass: 'pinta-oros',
+        bgTint: 'bg-amber-950/35',
+        borderTint: 'border-amber-400/35'
+      },
+      {
+        id: 'copas',
+        name: 'Copas',
+        color: '#b91c1c',
+        pintaClass: 'pinta-copas',
+        bgTint: 'bg-rose-950/35',
+        borderTint: 'border-rose-400/35'
+      },
+      {
+        id: 'espadas',
+        name: 'Espadas',
+        color: '#1d4ed8',
+        pintaClass: 'pinta-espadas',
+        bgTint: 'bg-sky-950/35',
+        borderTint: 'border-sky-400/35'
+      },
+      {
+        id: 'bastos',
+        name: 'Bastos',
+        color: '#15803d',
+        pintaClass: 'pinta-bastos',
+        bgTint: 'bg-emerald-950/35',
+        borderTint: 'border-emerald-400/35'
+      }
+    ];
+
+    const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const VALUE_LABELS = {
+      1: 'AS',
+      10: 'SOTA',
+      11: 'CAB',
+      12: 'REY'
+    };
+
+    const FAMILY_BOTS = [
+      { name: 'Mi May', avatar: '👵' },
+      { name: 'Dulce', avatar: '🐶' },
+      { name: 'Don Pepe', avatar: '👴' },
+      { name: 'Tía Lupita', avatar: '👩' },
+      { name: 'Mateo', avatar: '👦' },
+      { name: 'Sofía', avatar: '👧' },
+      { name: 'Abuelo Luis', avatar: '🤠' }
+    ];
+
+    const QUICK_CHAT_PHRASES = [
+      'Pongan el 6 chulos sin H',
+      'Ya pongan oros',
+      'Ya pongan bastos',
+      'Ya pongan espadas',
+      'Ya pongan copas',
+      'El último de $10 pesos',
+      'Dulce cara de perro chato'
+    ];
+
+    function getOrCreatePlayerId() {
+      try {
+        let id = localStorage.getItem('cinco_loco_uid');
+        if (!id) {
+          id = 'usr_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+          localStorage.setItem('cinco_loco_uid', id);
+        }
+        return id;
+      } catch (e) {
+        return 'usr_' + Math.random().toString(36).substring(2, 10);
+      }
+    }
+
+    function getSavedProfile() {
+      try {
+        return {
+          name: localStorage.getItem('cinco_loco_name') || '',
+          avatar: localStorage.getItem('cinco_loco_avatar') || '😎'
+        };
+      } catch (e) {
+        return { name: '', avatar: '😎' };
+      }
+    }
+
+    const savedProfile = getSavedProfile();
+
+    const state = {
+      myId: getOrCreatePlayerId(),
+      myName: savedProfile.name,
+      myAvatar: savedProfile.avatar,
+      mode: 'online', // 'online' | 'local'
+      roomCode: '',
+      roomRef: null,
+      roomData: null,
+      localData: null,
+      soloCount: 4,
+      soloRule: 'oros6',
+      soundEnabled: true,
+      botTimer: null,
+      prevTurnIndex: -1,
+      prevStatus: '',
+      lastChatTimestamp: 0
+    };
+    async function hostStartFirebaseMatch() {
+      if (!state.roomRef || !state.roomData) return;
+      const players = Array.isArray(state.roomData.players) ? state.roomData.players : [];
+      if (players.length < 2) {
+        showToast('Se necesitan al menos 2 jugadores', '👥');
+        return;
+      }
+
+      const dealt = dealCardsAndInitialTurn(players, state.roomData.startMode || 'oros6');
+      playSound('shuffle');
+      await state.roomRef.update({
+        status: 'playing',
+        players: dealt.players,
+        board: dealt.board,
+        currentTurnIndex: dealt.currentTurnIndex,
+        forcedOpeningCard: dealt.forcedOpeningCard,
+        lastPlayedCardId: null,
+        lastAction: dealt.lastAction
+      });
+    }
+    let isSubmittingMove = false;
+    async function handleCardClick(cardId) {
+      if (isSubmittingMove) return;
+      initAudio();
+      if (state.mode === 'online') {
+        const data = state.roomData;
+        if (!data || data.status !== 'playing') return;
+        const myIdx = data.players.findIndex(p => p.id === state.myId);
+        if (myIdx === -1 || data.currentTurnIndex !== myIdx) {
+          showToast('Espera tu turno', '⏳');
+          return;
+        }
+
+        const updatePayload = applyMoveToMatchState(data, myIdx, cardId);
+        if (!updatePayload) {
+          showToast('Esa carta aún no se puede bajar', '🚫');
+          return;
+        }
+
+        try {
+          isSubmittingMove = true;
+          playSound(cardId.endsWith('-6') ? 'six' : 'card');
+          Object.assign(state.roomData, updatePayload);
+          updateStatusBanner(state.roomData.lastAction);
+          renderGameTable(state.roomData);
+          if (state.roomData.status === 'finished') {
+            showVictoryModal(state.roomData);
+          }
+          await state.roomRef.update(updatePayload);
+        } catch (err) {
+          console.error('Error enviando jugada:', err);
+          showToast('Reintentando conexión con la mesa...', '⚠️');
+        } finally {
+          isSubmittingMove = false;
+        }
+      } else {
+        const data = state.localData;
+        if (!data || data.status !== 'playing') return;
+        const myIdx = data.players.findIndex(p => p.id === state.myId);
+        if (myIdx === -1 || data.currentTurnIndex !== myIdx) return;
+
+        const updatePayload = applyMoveToMatchState(data, myIdx, cardId);
+        if (!updatePayload) return;
+        Object.assign(state.localData, updatePayload);
+        playSound(cardId.endsWith('-6') ? 'six' : 'card');
+        updateStatusBanner(data.lastAction);
+        renderGameTable(data);
+
+        if (data.status === 'finished') {
+          showVictoryModal(data);
+        } else if (data.players[data.currentTurnIndex].isBot) {
+          scheduleLocalBotTurn();
+        }
+      }
+    }
+
+    async function humanPassTurn() {
+      initAudio();
+      if (state.mode === 'online') {
+        const data = state.roomData;
+        if (!data || data.status !== 'playing') return;
+        const myIdx = data.players.findIndex(p => p.id === state.myId);
+        if (myIdx === -1 || data.currentTurnIndex !== myIdx) return;
+
+        const myPlayer = data.players[myIdx];
+        const hasValid = (myPlayer.hand || []).some(c => isCardPlayable(c, data));
+        if (hasValid) {
+          showToast('Tienes cartas válidas, estás obligado a jugar', '⚠️');
+          return;
+        }
+
+        const updatePayload = applyPassToMatchState(data, myIdx);
+        playSound('pass');
+        await state.roomRef.update(updatePayload);
+      } else {
+        const data = state.localData;
+        if (!data || data.status !== 'playing') return;
+        const myIdx = data.players.findIndex(p => p.id === state.myId);
+        if (myIdx === -1 || data.currentTurnIndex !== myIdx) return;
+
+        const myPlayer = data.players[myIdx];
+        const hasValid = myPlayer.hand.some(c => isCardPlayable(c, data));
+        if (hasValid) {
+          showToast('Tienes cartas válidas, estás obligado a jugar', '⚠️');
+          return;
+        }
+
+        const updatePayload = applyPassToMatchState(data, myIdx);
+        Object.assign(state.localData, updatePayload);
+        playSound('pass');
+        updateStatusBanner(data.lastAction);
+        renderGameTable(data);
+
+        if (data.players[data.currentTurnIndex].isBot) {
+          scheduleLocalBotTurn();
+        }
+      }
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('iconSoundOn').classList.toggle('hidden', !state.soundEnabled);
+      document.getElementById('iconSoundOff').classList.toggle('hidden', state.soundEnabled);
+      if (state.soundEnabled) {
+        initAudio();
+        playSound('card');
+      }
+    }
+
+    function playSound(type) {
+      if (!state.soundEnabled) return;
+      try {
+        initAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+
+        if (type === 'card') {
+          // Golpe seco de naipe sobre madera + ligero roce
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+          osc.start(now);
+          osc.stop(now + 0.075);
+        } else if (type === 'six' || type === 'five') {
+          // Campanada dorada doble al abrir un palo con el 6
+          [587.33, 880].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.07);
+            gain.gain.setValueAtTime(0.18, now + i * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.22);
+            osc.start(now + i * 0.07);
+            osc.stop(now + i * 0.07 + 0.22);
+          });
+        } else if (type === 'shuffle') {
+          // Cascada rápida de barajeo
+          for (let i = 0; i < 8; i++) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(340 + (i % 3) * 70, now + i * 0.045);
+            gain.gain.setValueAtTime(0.11, now + i * 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.04);
+            osc.start(now + i * 0.045);
+            osc.stop(now + i * 0.045 + 0.04);
+          }
+        } else if (type === 'turn') {
+          // Campanita sutil cuando te toca tu turno
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(784, now);
+          osc.frequency.setValueAtTime(1046.5, now + 0.08);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        } else if (type === 'chat') {
+          // Burbuja de comentario familiar
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.exponentialRampToValueAtTime(720, now + 0.09);
+          gain.gain.setValueAtTime(0.13, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'pass') {
+          // Trompeta cómica descendente + voz "¡Yo Pacho!" en español
+          const notes = [311.13, 293.66, 277.18, 246.94];
+          notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'sawtooth';
+            const dur = i === 3 ? 0.32 : 0.11;
+            osc.frequency.setValueAtTime(freq, now + i * 0.11);
+            if (i === 3) {
+              osc.frequency.linearRampToValueAtTime(220, now + i * 0.11 + dur);
+            }
+            gain.gain.setValueAtTime(0.08, now + i * 0.11);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + dur);
+            osc.start(now + i * 0.11);
+            osc.stop(now + i * 0.11 + dur);
+          });
+          speakYoPacho();
+        } else if (type === 'win') {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, i) => {
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.connect(g);
+            g.connect(audioCtx.destination);
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(freq, now + i * 0.11);
+            g.gain.setValueAtTime(0.2, now + i * 0.11);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+            o.start(now + i * 0.11);
+            o.stop(now + i * 0.11 + 0.35);
+          });
+        }
+      } catch (e) {}
+    }
+
+    function speakSpanishPhrase(phrase, rate = 0.85, delayMs = 260) {
+      if (!state.soundEnabled || !phrase) return;
+      setTimeout(() => {
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            // Añadimos pausas ligeras con comas para que suene expresivo y sin prisa
+            const pacedText = String(phrase)
+              .replace(/Pongan el 6 chulos sin H/i, 'Pongan el 6... chulos sin hache')
+              .replace(/El último de \$10 pesos/i, 'El último... de 10 pesos')
+              .replace(/Dulce cara de perro chato/i, 'Dulce... cara de perro chato');
+            const utter = new SpeechSynthesisUtterance(pacedText);
+            utter.lang = 'es-MX';
+            utter.rate = rate;
+            utter.pitch = 1.05;
+            utter.volume = 1.0;
+            const voices = window.speechSynthesis.getVoices();
+            const esVoice = voices.find(v => v.lang && (v.lang.includes('es-MX') || v.lang.includes('es-US') || v.lang.startsWith('es')));
+            if (esVoice) utter.voice = esVoice;
+            window.speechSynthesis.speak(utter);
+          }
+        } catch (e) {}
+      }, delayMs);
+    }
+
+    function speakYoPacho() {
+      speakSpanishPhrase('¡Yo pacho!', 0.95, 180);
+    }
+
+    // ==========================================
+    // 4. NOTIFICACIONES, PERFIL Y ENLACES DE INVITACIÓN
+    // ==========================================
+    let toastTimer = null;
+    function showToast(msg, icon = '✨') {
+      const toast = document.getElementById('toastNotification');
+      document.getElementById('toastMsg').textContent = msg;
+      document.getElementById('toastIcon').textContent = icon;
+      toast.classList.remove('opacity-0', '-translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100', 'translate-y-0');
+        toast.classList.add('opacity-0', '-translate-y-2');
+      }, 2800);
+    }
+
+    function selectAvatar(emoji) {
+      state.myAvatar = emoji;
+      try { localStorage.setItem('cinco_loco_avatar', emoji); } catch (e) {}
+      document.querySelectorAll('.avatar-btn').forEach(btn => {
+        const active = btn.dataset.avatar === emoji;
+        btn.className = active
+          ? 'avatar-btn flex-1 py-1.5 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-lg transition scale-105'
+          : 'avatar-btn flex-1 py-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-lg transition hover:border-amber-400/60';
+      });
+    }
+
+    function onNicknameInput() {
+      const val = document.getElementById('inputNickname').value.trim();
+      state.myName = val;
+      try { localStorage.setItem('cinco_loco_name', val); } catch (e) {}
+    }
+
+    function buildInviteUrl(code) {
+      const isSrcdoc = window.location.protocol === 'about:' || window.location.protocol === 'blob:';
+      if (isSrcdoc) {
+        return `https://tu-pagina-en-netlify.app/?sala=${code}`;
+      }
+      const baseUrl = window.location.origin + window.location.pathname;
+      return `${baseUrl}?sala=${encodeURIComponent(code)}`;
+    }
+
+    function copyInviteLink() {
+      if (!state.roomCode) return;
+      const url = buildInviteUrl(state.roomCode);
+      const textToCopy = `¡Únete a mi mesa familiar de 6 Loco! Código: ${state.roomCode} 👉 ${url}`;
+
+      const fallbackCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = textToCopy;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Enlace de sala copiado al portapapeles', '📋');
+        } catch (err) {
+          showToast(`Código de sala: ${state.roomCode}`, '🔑');
+        }
+        document.body.removeChild(ta);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(textToCopy)
+          .then(() => showToast('Enlace de sala copiado al portapapeles', '📋'))
+          .catch(() => fallbackCopy());
+      } else {
+        fallbackCopy();
+      }
+    }
+
+    function shareViaWhatsApp() {
+      if (!state.roomCode) return;
+      const url = buildInviteUrl(state.roomCode);
+      const message = `🃏 ¡Vamos a jugar *6 Loco* en familia!\n\n🔑 Código de sala: *${state.roomCode}*\n👉 Entra directo aquí: ${url}`;
+      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    function renderChatMessageBanner(chatObj) {
+      if (!chatObj || !chatObj.text) return;
+      const banner = document.getElementById('familyChatBanner');
+      document.getElementById('familyChatAvatar').textContent = chatObj.avatar || '💬';
+      document.getElementById('familyChatSender').textContent = `${chatObj.sender || 'Jugador'}:`;
+      document.getElementById('familyChatText').textContent = `"${chatObj.text}"`;
+      banner.classList.remove('hidden');
+
+      if (chatObj.ts && chatObj.ts !== state.lastChatTimestamp) {
+        state.lastChatTimestamp = chatObj.ts;
+        playSound('chat');
+        speakSpanishPhrase(chatObj.text, 0.84, 280);
+        showToast(`${chatObj.sender}: "${chatObj.text}"`, chatObj.avatar || '💬');
+      }
+    }
+
+    async function sendQuickChat(phraseOrIndex) {
+      const currentData = state.mode === 'online' ? state.roomData : state.localData;
+      if (!currentData || currentData.status !== 'playing') {
+        showToast('Solo puedes hablar durante una partida', '⏳');
+        return;
+      }
+      const myIdx = (currentData.players || []).findIndex(p => p.id === state.myId);
+      if (myIdx === -1 || currentData.currentTurnIndex !== myIdx) {
+        showToast('Solo puedes decir frases cuando es tu turno', '🔒');
+        return;
+      }
+
+      const text = typeof phraseOrIndex === 'number'
+        ? QUICK_CHAT_PHRASES[phraseOrIndex]
+        : String(phraseOrIndex || '');
+      if (!text) return;
+
+      const senderName = state.myName || 'Tú';
+      const payload = {
+        sender: senderName,
+        avatar: state.myAvatar,
+        text,
+        ts: Date.now()
+      };
+
+      if (state.mode === 'online' && state.roomRef && state.roomData) {
+        try {
+          await state.roomRef.update({ lastChat: payload });
+        } catch (err) {
+          renderChatMessageBanner(payload);
+        }
+      } else {
+        if (state.localData) {
+          state.localData.lastChat = payload;
+        }
+        renderChatMessageBanner(payload);
+      }
+    }
+
+    function checkUrlRoomParam() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const salaParam = params.get('sala');
+        if (salaParam) {
+          const cleanCode = salaParam.trim().toUpperCase().slice(0, 6);
+          document.getElementById('inputRoomCode').value = cleanCode;
+          document.getElementById('urlInviteNotice').classList.remove('hidden');
+        }
+      } catch (e) {}
+    }
+
+    // ==========================================
+    // 5. SALAS MULTIJUGADOR EN TIEMPO REAL (FIREBASE)
+    // ==========================================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        code += chars[cryptoRandomInt(chars.length)];
+      }
+      return code;
+    }
+
+    async function createFirebaseRoom() {
+      initAudio();
+      if (!db) {
+        showToast('Firebase no disponible. Usa el Modo Local abajo.', '⚠️');
+        return;
+      }
+      const nick = document.getElementById('inputNickname').value.trim();
+      if (!nick) {
+        showToast('Escribe tu nombre o apodo primero', '✍️');
+        document.getElementById('inputNickname').focus();
+        return;
+      }
+      state.myName = nick;
+      state.mode = 'online';
+
+      const code = generateRoomCode();
+      const roomRef = db.ref('salas/' + code);
+
+      const initialRoom = {
+        code,
+        status: 'lobby',
+        startMode: 'oros6',
+        createdAt: Date.now(),
+        players: [
+          {
+            id: state.myId,
+            name: state.myName,
+            avatar: state.myAvatar,
+            isBot: false,
+            isHost: true,
+            hand: [],
+            finishedOrder: 0,
+            lastMoveText: 'Anfitrión'
+          }
+        ],
+        board: {
+          oros: { min: null, max: null, cards: {} },
+          copas: { min: null, max: null, cards: {} },
+          espadas: { min: null, max: null, cards: {} },
+          bastos: { min: null, max: null, cards: {} }
+        },
+        currentTurnIndex: 0,
+        lastAction: `Sala ${code} creada por ${state.myName}.`
+      };
+
+      try {
+        await roomRef.set(initialRoom);
+        subscribeToRoom(code);
+        showToast(`Sala ${code} creada`, '🎉');
+      } catch (err) {
+        console.error(err);
+        showToast('No se pudo conectar con Firebase. Revisa tus reglas o internet.', '⚠️');
+      }
+    }
+
+    async function joinFirebaseRoom() {
+      initAudio();
+      if (!db) {
+        showToast('Firebase no disponible. Usa el Modo Local abajo.', '⚠️');
+        return;
+      }
+      const nick = document.getElementById('inputNickname').value.trim();
+      const code = document.getElementById('inputRoomCode').value.trim().toUpperCase();
+
+      if (!nick) {
+        showToast('Escribe tu apodo antes de entrar', '✍️');
+        document.getElementById('inputNickname').focus();
+        return;
+      }
+      if (!code || code.length < 4) {
+        showToast('Ingresa el código de 4 letras de la sala', '🔑');
+        document.getElementById('inputRoomCode').focus();
+        return;
+      }
+
+      state.myName = nick;
+      state.mode = 'online';
+
+      try {
+        const roomRef = db.ref('salas/' + code);
+        const snap = await roomRef.once('value');
+        if (!snap.exists()) {
+          showToast(`La sala "${code}" no existe`, '❌');
+          return;
+        }
+
+        const room = snap.val();
+        const players = Array.isArray(room.players) ? [...room.players] : [];
+        const existingIdx = players.findIndex(p => p.id === state.myId);
+
+        if (existingIdx !== -1) {
+          players[existingIdx].name = state.myName;
+          players[existingIdx].avatar = state.myAvatar;
+        } else {
+          if (room.status !== 'lobby') {
+            showToast('Esa partida ya comenzó', '⏳');
+            return;
+          }
+          if (players.length >= 8) {
+            showToast('La sala ya está llena (máx. 8 jugadores)', '🚫');
+            return;
+          }
+          players.push({
+            id: state.myId,
+            name: state.myName,
+            avatar: state.myAvatar,
+            isBot: false,
+            isHost: false,
+            hand: [],
+            finishedOrder: 0,
+            lastMoveText: 'En espera'
+          });
+        }
+
+        await roomRef.update({
+          players,
+          lastAction: `${state.myName} se unió a la sala.`
+        });
+
+        subscribeToRoom(code);
+        showToast(`Entraste a la sala ${code}`, '✅');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al unirse a la sala', '⚠️');
+      }
+    }
+
+    function subscribeToRoom(code) {
+      if (state.roomRef) {
+        state.roomRef.off();
+      }
+      state.roomCode = code;
+      state.roomRef = db.ref('salas/' + code);
+
+      document.getElementById('lobbyEntryView').classList.add('hidden');
+      document.getElementById('soloLocalView').classList.add('hidden');
+      document.getElementById('lobbyWaitingView').classList.remove('hidden');
+
+      document.getElementById('displayRoomCode').textContent = code;
+      document.getElementById('headerRoomCode').textContent = code;
+      document.getElementById('btnHeaderRoom').classList.remove('hidden');
+
+      const isSrcdoc = window.location.protocol === 'about:' || window.location.protocol === 'blob:';
+      document.getElementById('iframeHostWarning').classList.toggle('hidden', !isSrcdoc);
+
+      state.roomRef.on('value', (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.val();
+        state.roomData = data;
+        updateStatusBanner(data.lastAction || '');
+
+        if (data.lastChat) {
+          renderChatMessageBanner(data.lastChat);
+        }
+
+        if (data.status === 'lobby') {
+          renderRoomLobby(data);
+        } else if (data.status === 'playing') {
+          document.getElementById('lobbyModal').classList.add('hidden');
+          document.getElementById('victoryModal').classList.add('hidden');
+
+          if (state.prevTurnIndex !== data.currentTurnIndex && state.prevStatus === 'playing') {
+            if (data.lastAction && data.lastAction.includes('Yo Pacho')) {
+              playSound('pass');
+            } else {
+              playSound(data.lastPlayedCardId && data.lastPlayedCardId.endsWith('-6') ? 'six' : 'card');
+            }
+            const meIdx = data.players.findIndex(p => p.id === state.myId);
+            if (meIdx !== -1 && data.currentTurnIndex === meIdx) {
+              setTimeout(() => playSound('turn'), 180);
+            }
+          }
+          state.prevTurnIndex = data.currentTurnIndex;
+          state.prevStatus = data.status;
+          renderGameTable(data);
+          scheduleOnlineBotTurn(data);
+        } else if (data.status === 'finished') {
+          clearTimeout(state.botTimer);
+          document.getElementById('lobbyModal').classList.add('hidden');
+          renderGameTable(data);
+          showVictoryModal(data);
+          state.prevStatus = data.status;
+        }
+      });
+    }
+
+    function scheduleOnlineBotTurn() {
+      clearTimeout(state.botTimer);
+      state.botTimer = setTimeout(async () => {
+        if (state.mode !== 'online' || !state.roomRef || !state.roomData) return;
+        const data = state.roomData;
+        if (data.status !== 'playing') return;
+
+        const me = (data.players || []).find(p => p.id === state.myId);
+        if (!me || !me.isHost) return;
+
+        const bot = (data.players || [])[data.currentTurnIndex];
+        if (!bot || !bot.isBot) return;
+
+        const chosen = chooseBestBotCard(bot, data);
+        const payload = chosen
+          ? applyMoveToMatchState(data, data.currentTurnIndex, chosen.id)
+          : applyPassToMatchState(data, data.currentTurnIndex);
+
+        if (!payload) return;
+        try {
+          await state.roomRef.update(payload);
+        } catch (err) {
+          console.error('Error ejecutando turno de bot online:', err);
+        }
+      }, 950);
+    }
+
+    function renderRoomLobby(data) {
+      const players = Array.isArray(data.players) ? data.players : [];
+      const me = players.find(p => p.id === state.myId);
+      const isHost = me && me.isHost;
+
+      document.getElementById('roomPlayerCountBadge').textContent = `${players.length} / 8`;
+
+      const listEl = document.getElementById('roomPlayersList');
+      listEl.innerHTML = players.map((p, idx) => `
+        <div class="flex items-center justify-between bg-black/40 border border-amber-400/25 rounded-xl px-3 py-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-lg">${p.avatar || '😎'}</span>
+            <div class="truncate">
+              <div class="text-xs sm:text-sm font-bold text-white truncate">
+                ${escapeHtml(p.name)} ${p.id === state.myId ? '<span class="text-amber-300">(Tú)</span>' : ''}
+              </div>
+              <div class="text-[10px] text-amber-200/70">
+                ${p.isHost ? '👑 Anfitrión' : (p.isBot ? '🤖 Bot Familiar' : '👤 Invitado')}
+              </div>
+            </div>
+          </div>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+            Listo
+          </span>
+        </div>
+      `).join('');
+
+      document.getElementById('hostSettingsPanel').classList.toggle('hidden', !isHost);
+      document.getElementById('guestWaitingBanner').classList.toggle('hidden', isHost);
+
+      const startBtn = document.getElementById('btnHostStartMatch');
+      startBtn.classList.toggle('hidden', !isHost);
+      startBtn.disabled = players.length < 2;
+
+      const mode = data.startMode || 'oros6';
+      document.getElementById('btnStartOros5').className = mode === 'oros6'
+        ? 'py-1.5 px-2 rounded-lg border-2 border-amber-400 bg-amber-500/30 text-[11px] font-semibold text-amber-200 transition'
+        : 'py-1.5 px-2 rounded-lg border border-amber-400/30 bg-black/30 text-[11px] font-medium text-amber-100/80 transition';
+      document.getElementById('btnStartAny5').className = mode === 'any6'
+        ? 'py-1.5 px-2 rounded-lg border-2 border-amber-400 bg-amber-500/30 text-[11px] font-semibold text-amber-200 transition'
+        : 'py-1.5 px-2 rounded-lg border border-amber-400/30 bg-black/30 text-[11px] font-medium text-amber-100/80 transition';
+    }
+
+    async function setRoomStartMode(mode) {
+      if (!state.roomRef) return;
+      await state.roomRef.update({ startMode: mode });
+    }
+
+    async function addBotToRoom() {
+      if (!state.roomRef || !state.roomData) return;
+      const players = Array.isArray(state.roomData.players) ? [...state.roomData.players] : [];
+      if (players.length >= 8) {
+        showToast('La mesa ya tiene el máximo de 8 jugadores', '🚫');
+        return;
+      }
+      const usedNames = new Set(players.map(p => p.name));
+      const candidate = FAMILY_BOTS.find(b => !usedNames.has(b.name)) || {
+        name: `Bot ${players.length + 1}`,
+        avatar: '🤖'
+      };
+      players.push({
+        id: 'bot_' + Math.random().toString(36).substring(2, 8),
+        name: candidate.name,
+        avatar: candidate.avatar,
+        isBot: true,
+        isHost: false,
+        hand: [],
+        finishedOrder: 0,
+        lastMoveText: 'Bot listo'
+      });
+      await state.roomRef.update({
+        players,
+        lastAction: `${candidate.name} (${candidate.avatar}) se unió a la mesa.`
+      });
+    }
+
+    async function removeBotFromRoom() {
+      if (!state.roomRef || !state.roomData) return;
+      const players = Array.isArray(state.roomData.players) ? [...state.roomData.players] : [];
+      for (let i = players.length - 1; i >= 0; i--) {
+        if (players[i].isBot) {
+          const removed = players.splice(i, 1)[0];
+          await state.roomRef.update({
+            players,
+            lastAction: `${removed.name} salió de la mesa.`
+          });
+          return;
+        }
+      }
+      showToast('No hay bots para quitar', 'ℹ️');
+    }
+
+    async function leaveFirebaseRoom() {
+      if (state.roomRef && state.roomData) {
+        try {
+          const players = (state.roomData.players || []).filter(p => p.id !== state.myId);
+          if (players.length > 0) {
+            if (!players.some(p => p.isHost)) players[0].isHost = true;
+            await state.roomRef.update({ players });
+          } else {
+            await state.roomRef.remove();
+          }
+        } catch (e) {}
+        state.roomRef.off();
+      }
+      state.roomRef = null;
+      state.roomData = null;
+      state.roomCode = '';
+      document.getElementById('btnHeaderRoom').classList.add('hidden');
+      backToLobbyEntry();
+    }
+
+    // ==========================================
+    // 6. BARAJEO CRIPTOGRÁFICO Y LÓGICA DEL JUEGO
+    // ==========================================
+    let audioCtx = null;
+    function initAudio() {
+      try {
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) audioCtx = new AudioContext();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      } catch (e) {}
+    }
+
+    function cryptoRandomInt(max) {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const range = 4294967296;
+        const limit = range - (range % max);
+        const arr = new Uint32Array(1);
+        let val;
+        do {
+          window.crypto.getRandomValues(arr);
+          val = arr[0];
+        } while (val >= limit);
+        return val % max;
+      }
+      return Math.floor(Math.random() * max);
+    }
+
+    function shuffleArrayCrypto(array) {
+      const copy = [...array];
+      for (let round = 0; round < 2; round++) {
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = cryptoRandomInt(i + 1);
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+      }
+      const cut = cryptoRandomInt(copy.length);
+      return [...copy.slice(cut), ...copy.slice(0, cut)];
+    }
+
+    function createShuffledDeck() {
+      const deck = [];
+      for (const suit of SUITS) {
+        for (const val of VALUES) {
+          deck.push({
+            id: `${suit.id}-${val}`,
+            suit: suit.id,
+            value: val
+          });
+        }
+      }
+      return shuffleArrayCrypto(deck);
+    }
+
+    function sortHand(hand) {
+      const suitOrder = { oros: 0, copas: 1, espadas: 2, bastos: 3 };
+      return [...hand].sort((a, b) => {
+        if (suitOrder[a.suit] !== suitOrder[b.suit]) {
+          return suitOrder[a.suit] - suitOrder[b.suit];
+        }
+        return Number(a.value) - Number(b.value);
+      });
+    }
+
+    function dealCardsAndInitialTurn(playersList, startMode) {
+      const randomizedSeats = shuffleArrayCrypto(playersList);
+      const deck = createShuffledDeck();
+      const count = randomizedSeats.length;
+      const hands = Array.from({ length: count }, () => []);
+
+      const startOffset = cryptoRandomInt(count);
+      deck.forEach((card, idx) => {
+        hands[(idx + startOffset) % count].push(card);
+      });
+
+      const preparedPlayers = randomizedSeats.map((p, idx) => ({
+        ...p,
+        hand: sortHand(hands[idx]),
+        finishedOrder: 0,
+        lastMoveText: 'En mesa'
+      }));
+
+      let starterIndex = 0;
+      let forcedOpeningCard = null;
+
+      if (startMode === 'oros6') {
+        const holderIdx = preparedPlayers.findIndex(p =>
+          p.hand.some(c => c.id === 'oros-6')
+        );
+        if (holderIdx !== -1) {
+          starterIndex = holderIdx;
+          forcedOpeningCard = 'oros-6';
+        }
+      } else {
+        const sixHolders = [];
+        preparedPlayers.forEach((p, idx) => {
+          p.hand.forEach(c => {
+            if (Number(c.value) === 6) sixHolders.push({ idx, cardId: c.id });
+          });
+        });
+        if (sixHolders.length > 0) {
+          const pick = sixHolders[cryptoRandomInt(sixHolders.length)];
+          starterIndex = pick.idx;
+          forcedOpeningCard = pick.cardId;
+        }
+      }
+
+      const starter = preparedPlayers[starterIndex];
+      const openingLabel = forcedOpeningCard
+        ? `con el 6 de ${SUITS.find(s => s.id === forcedOpeningCard.split('-')[0]).name}`
+        : '';
+
+      return {
+        players: preparedPlayers,
+        board: {
+          oros: { min: null, max: null, cards: {} },
+          copas: { min: null, max: null, cards: {} },
+          espadas: { min: null, max: null, cards: {} },
+          bastos: { min: null, max: null, cards: {} }
+        },
+        currentTurnIndex: starterIndex,
+        forcedOpeningCard,
+        lastAction: `Reparto al azar listo. Inicia ${starter.name} ${openingLabel}.`
+      };
+    }
+
+    function isCardPlayable(card, matchData) {
+      if (!card || !matchData) return false;
+      if (matchData.forcedOpeningCard) {
+        return card.id === matchData.forcedOpeningCard;
+      }
+      const val = Number(card.value);
+      const lane = (matchData.board && matchData.board[card.suit]) || { min: null, max: null };
+      if (lane.min === null || lane.min === undefined) {
+        return val === 6;
+      }
+      return val === Number(lane.min) - 1 || val === Number(lane.max) + 1;
+    }
+
+    function getNextActiveTurnIndex(players, fromIndex) {
+      const total = players.length;
+      for (let step = 1; step <= total; step++) {
+        const candidate = (fromIndex + step) % total;
+        if ((players[candidate].hand || []).length > 0) {
+          return candidate;
+        }
+      }
+      return fromIndex;
+    }
+
+    function applyMoveToMatchState(matchData, playerIndex, cardId) {
+      const players = JSON.parse(JSON.stringify(matchData.players || []));
+      const board = JSON.parse(JSON.stringify(matchData.board || {}));
+      const player = players[playerIndex];
+      if (!player || !Array.isArray(player.hand)) return null;
+
+      const cardIdx = player.hand.findIndex(c => c.id === cardId);
+      if (cardIdx === -1) return null;
+
+      const card = player.hand[cardIdx];
+      if (!isCardPlayable(card, matchData)) return null;
+
+      player.hand.splice(cardIdx, 1);
+
+      if (!board[card.suit]) {
+        board[card.suit] = { min: null, max: null, cards: {} };
+      }
+      const lane = board[card.suit];
+      if (!lane.cards || Array.isArray(lane.cards)) {
+        lane.cards = {};
+      }
+      const val = Number(card.value);
+      if (lane.min === null || lane.min === undefined) {
+        lane.min = val;
+        lane.max = val;
+      } else {
+        if (val < Number(lane.min)) lane.min = val;
+        if (val > Number(lane.max)) lane.max = val;
+      }
+      lane.cards[`v_${val}`] = {
+        suit: card.suit,
+        value: val,
+        by: player.name
+      };
+
+      const suitName = SUITS.find(s => s.id === card.suit)?.name || card.suit;
+      const valName = VALUE_LABELS[val] ? `${val} (${VALUE_LABELS[val]})` : `${val}`;
+      player.lastMoveText = `Puso ${val} de ${suitName}`;
+
+      let status = 'playing';
+      if (player.hand.length === 0) {
+        const alreadyFinished = players.filter(p => (p.finishedOrder || 0) > 0).length;
+        player.finishedOrder = alreadyFinished + 1;
+        player.lastMoveText = `¡Terminó #${player.finishedOrder}!`;
+      }
+
+      const remainingPlayers = players.filter(p => (p.hand || []).length > 0);
+      if (remainingPlayers.length <= 1) {
+        status = 'finished';
+        if (remainingPlayers.length === 1) {
+          remainingPlayers[0].finishedOrder = players.length;
+        }
+      }
+
+      const nextTurnIndex = status === 'finished'
+        ? playerIndex
+        : getNextActiveTurnIndex(players, playerIndex);
+
+      return {
+        status,
+        players,
+        board,
+        currentTurnIndex: nextTurnIndex,
+        forcedOpeningCard: null,
+        lastPlayedCardId: card.id,
+        lastAction: `${player.name} puso el ${valName} de ${suitName}.`
+      };
+    }
+
+    function applyPassToMatchState(matchData, playerIndex) {
+      const players = JSON.parse(JSON.stringify(matchData.players || []));
+      const player = players[playerIndex];
+      player.lastMoveText = '¡Yo Pacho!';
+      const nextTurnIndex = getNextActiveTurnIndex(players, playerIndex);
+
+      return {
+        players,
+        currentTurnIndex: nextTurnIndex,
+        lastAction: `${player.name} dijo: "¡Yo Pacho!"`
+      };
+    }
+
+    async function handleRematchClick() {
+      initAudio();
+      document.getElementById('victoryModal').classList.add('hidden');
+      if (state.mode === 'online') {
+        if (!state.roomRef || !state.roomData) return;
+        const me = (state.roomData.players || []).find(p => p.id === state.myId);
+        if (!me || !me.isHost) {
+          showToast('Esperando a que el anfitrión inicie la revancha', '⏳');
+          return;
+        }
+        await hostStartFirebaseMatch();
+      } else {
+        startLocalSoloGame();
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getSuitSvg(suitId, sizeClass = 'w-6 h-6') {
+      if (suitId === 'oros') {
+        return `<svg class="${sizeClass} pointer-events-none" viewBox="0 0 36 36">
+          <circle cx="18" cy="18" r="14" fill="#f59e0b" stroke="#78350f" stroke-width="2"/>
+          <circle cx="18" cy="18" r="10" fill="#fbbf24" stroke="#92400e" stroke-width="1.2"/>
+          <polygon points="18,9 20.5,15.5 27,18 20.5,20.5 18,27 15.5,20.5 9,18 15.5,15.5" fill="#b45309"/>
+          <circle cx="18" cy="18" r="2.6" fill="#fef3c7"/>
+        </svg>`;
+      }
+      if (suitId === 'copas') {
+        return `<svg class="${sizeClass} pointer-events-none" viewBox="0 0 36 36">
+          <path d="M10 7 H26 L24 17 C23.5 21 20.5 23 18 23 C15.5 23 12.5 21 12 17 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.8"/>
+          <rect x="16.2" y="23" width="3.6" height="6" fill="#b91c1c"/>
+          <path d="M11 29 H25 L26 32 H10 Z" fill="#991b1b" stroke="#7f1d1d" stroke-width="1.2"/>
+          <path d="M13 11 H23" stroke="#fca5a5" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>`;
+      }
+      if (suitId === 'espadas') {
+        return `<svg class="${sizeClass} pointer-events-none" viewBox="0 0 36 36">
+          <path d="M18 4 L21 9 L20 24 L16 24 L15 9 Z" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.5"/>
+          <line x1="18" y1="7" x2="18" y2="23" stroke="#93c5fd" stroke-width="1.3"/>
+          <rect x="11" y="23.5" width="14" height="3" rx="1.5" fill="#d97706" stroke="#78350f" stroke-width="1.2"/>
+          <rect x="16.5" y="26.5" width="3" height="4.5" fill="#92400e"/>
+          <circle cx="18" cy="32" r="2.2" fill="#f59e0b" stroke="#78350f" stroke-width="1"/>
+        </svg>`;
+      }
+      return `<svg class="${sizeClass} pointer-events-none" viewBox="0 0 36 36">
+        <rect x="15.5" y="5" width="5" height="26" rx="2.5" fill="#16a34a" stroke="#14532d" stroke-width="1.6"/>
+        <ellipse cx="14" cy="12" rx="3.2" ry="1.8" transform="rotate(-25 14 12)" fill="#22c55e" stroke="#14532d" stroke-width="1"/>
+        <ellipse cx="22" cy="17" rx="3.2" ry="1.8" transform="rotate(25 22 17)" fill="#22c55e" stroke="#14532d" stroke-width="1"/>
+        <ellipse cx="14" cy="23" rx="3.2" ry="1.8" transform="rotate(-20 14 23)" fill="#22c55e" stroke="#14532d" stroke-width="1"/>
+      </svg>`;
+    }
+
+    function renderCardHTML(card, options = {}) {
+      const { playable = false, disabled = false, compact = false, isLastPlayed = false } = options;
+      const suitObj = SUITS.find(s => s.id === card.suit) || SUITS[0];
+      const val = Number(card.value);
+      const isCourt = val >= 10;
+      const label = VALUE_LABELS[val] || '';
+
+      const sizeClasses = compact
+        ? 'w-10 h-14 sm:w-12 sm:h-[68px] text-[10px] sm:text-xs'
+        : 'w-[54px] h-[80px] sm:w-[68px] sm:h-[98px] text-xs sm:text-sm';
+
+      const stateClasses = playable
+        ? 'card-playable'
+        : (disabled ? 'card-disabled' : '');
+
+      const animClasses = isLastPlayed ? 'card-placed-anim last-played-ring' : '';
+      const courtClass = isCourt ? 'card-court' : '';
+      const interactiveAttrs = playable
+        ? `onpointerdown="event.preventDefault(); handleCardClick('${card.id}')" onclick="handleCardClick('${card.id}')"`
+        : '';
+
+      return `
+        <div data-card-id="${card.id}" ${interactiveAttrs}
+          class="spanish-card ${suitObj.pintaClass} ${courtClass} ${sizeClasses} ${stateClasses} ${animClasses} flex flex-col justify-between p-1 sm:p-1.5 select-none shrink-0">
+          <div class="flex items-center justify-between leading-none font-extrabold pointer-events-none" style="color:${suitObj.color}">
+            <span>${val}</span>
+            ${label ? `<span class="text-[7px] sm:text-[9px] tracking-tighter opacity-85">${label}</span>` : ''}
+          </div>
+          <div class="flex items-center justify-center my-auto pointer-events-none">
+            ${getSuitSvg(card.suit, compact ? 'w-5 h-5 sm:w-6 sm:h-6' : 'w-6 h-6 sm:w-8 sm:h-8')}
+          </div>
+          <div class="flex items-center justify-between leading-none font-extrabold rotate-180 pointer-events-none" style="color:${suitObj.color}">
+            <span>${val}</span>
+            ${label ? `<span class="text-[7px] sm:text-[9px] tracking-tighter opacity-85">${label}</span>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function updateStatusBanner(text) {
+      if (!text) return;
+      const d = document.getElementById('statusText');
+      const m = document.getElementById('mobileStatusText');
+      if (d) d.textContent = text;
+      if (m) m.textContent = text;
+    }
+
+    function renderGameTable(matchData) {
+      if (!matchData || !Array.isArray(matchData.players)) return;
+
+      const players = matchData.players;
+      const myIndex = players.findIndex(p => p.id === state.myId);
+      const isMyTurn = matchData.status === 'playing' && myIndex !== -1 && matchData.currentTurnIndex === myIndex;
+
+      // 1. Renderizar Rivales
+      const oppArea = document.getElementById('opponentsArea');
+      oppArea.innerHTML = players
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => p.id !== state.myId)
+        .map(({ p, idx }) => {
+          const isTurn = matchData.status === 'playing' && matchData.currentTurnIndex === idx;
+          const cardsLeft = (p.hand || []).length;
+          return `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/45 border ${isTurn ? 'border-amber-400 active-turn-badge bg-amber-950/50' : 'border-white/15'} transition">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-base sm:text-lg shrink-0">${p.avatar || '🤖'}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-white truncate">${escapeHtml(p.name)}</div>
+                  <div class="text-[10px] text-amber-200/75 truncate">${escapeHtml(p.lastMoveText || 'En mesa')}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0 bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 rounded-full">
+                <span class="text-xs font-extrabold text-amber-300">${cardsLeft}</span>
+                <span class="text-[9px] text-amber-200/80">🃏</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      // 2. Renderizar Tablero (Móvil sin scroll + Escritorio 12 columnas)
+      const board = matchData.board || {};
+      const mobileContainer = document.getElementById('mobileBoardLanes');
+      const desktopContainer = document.getElementById('boardLanes');
+
+      mobileContainer.innerHTML = SUITS.map(suit => {
+        const lane = board[suit.id] || { min: null, max: null, cards: {} };
+        const hasCards = lane.min !== null && lane.min !== undefined;
+        const minVal = hasCards ? Number(lane.min) : null;
+        const maxVal = hasCards ? Number(lane.max) : null;
+        const nextLow = hasCards && minVal > 1 ? minVal - 1 : null;
+        const nextHigh = hasCards && maxVal < 12 ? maxVal + 1 : null;
+
+        const pips = VALUES.map(v => {
+          const played = hasCards && v >= minVal && v <= maxVal;
+          const isNext = (!hasCards && v === 6) || v === nextLow || v === nextHigh;
+          if (played) {
+            return `<div class="h-5 rounded bg-[#fdf8e8] border border-amber-400 text-[#1e293b] font-extrabold text-[10px] flex items-center justify-center shadow-sm">${v}</div>`;
+          }
+          if (isNext) {
+            return `<div class="h-5 rounded border border-dashed border-amber-400/85 bg-amber-400/15 text-amber-300 font-bold text-[10px] flex items-center justify-center">${v}</div>`;
+          }
+          return `<div class="h-5 rounded bg-black/30 border border-white/10 text-white/30 text-[9px] flex items-center justify-center">${v}</div>`;
+        }).join('');
+
+        let badgeHtml = `<span class="px-2 py-0.5 rounded-md border border-dashed border-amber-400/70 bg-amber-400/15 text-amber-300 font-bold text-[10px]">Abrir con 6</span>`;
+        if (hasCards) {
+          badgeHtml = `
+            <div class="flex items-center gap-1 text-[10px] font-bold">
+              ${nextLow ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/50 text-sky-200">⬇ ${nextLow}</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded bg-[#fdf8e8] text-slate-900 font-extrabold">${minVal === maxVal ? minVal : `${minVal}–${maxVal}`}</span>
+              ${nextHigh ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/50 text-sky-200">⬆ ${nextHigh}</span>` : ''}
+            </div>
+          `;
+        }
+
+        return `
+          <div class="${suit.bgTint} border ${suit.borderTint} rounded-xl p-1.5">
+            <div class="flex items-center justify-between mb-1 px-0.5">
+              <div class="flex items-center gap-1.5">
+                ${getSuitSvg(suit.id, 'w-4 h-4')}
+                <span class="text-xs font-bold uppercase tracking-wide text-amber-100">${suit.name}</span>
+              </div>
+              ${badgeHtml}
+            </div>
+            <div class="grid grid-cols-12 gap-0.5">
+              ${pips}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      desktopContainer.innerHTML = SUITS.map(suit => {
+        const lane = board[suit.id] || { min: null, max: null, cards: {} };
+        const hasCards = lane.min !== null && lane.min !== undefined;
+        const minVal = hasCards ? Number(lane.min) : null;
+        const maxVal = hasCards ? Number(lane.max) : null;
+
+        const slots = VALUES.map(v => {
+          const played = hasCards && v >= minVal && v <= maxVal;
+          const isLast = matchData.lastPlayedCardId === `${suit.id}-${v}`;
+          if (played) {
+            return renderCardHTML({ id: `${suit.id}-${v}`, suit: suit.id, value: v }, { compact: true, isLastPlayed: isLast });
+          }
+          const isNext = (!hasCards && v === 6) || (hasCards && (v === minVal - 1 || v === maxVal + 1));
+          return `
+            <div class="w-10 h-14 sm:w-12 sm:h-[68px] rounded-lg border ${isNext ? 'border-dashed border-amber-400/80 bg-amber-400/10 text-amber-300' : 'border-white/10 bg-black/25 text-white/25'} flex flex-col items-center justify-center text-[10px] font-bold">
+              <span>${v}</span>
+              ${!hasCards && v === 6 ? '<span class="text-[7px] uppercase">Abrir</span>' : ''}
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="${suit.bgTint} border ${suit.borderTint} rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 w-24 shrink-0">
+              ${getSuitSvg(suit.id, 'w-5 h-5')}
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-100">${suit.name}</span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-1 justify-center">
+              ${slots}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 3. Renderizar Mano del Jugador Local
+      const me = myIndex !== -1 ? players[myIndex] : null;
+      const myHand = me && Array.isArray(me.hand) ? sortHand(me.hand) : [];
+      const playableCards = isMyTurn ? myHand.filter(c => isCardPlayable(c, matchData)) : [];
+
+      document.getElementById('humanCardCountBadge').textContent = `${myHand.length} ${myHand.length === 1 ? 'carta' : 'cartas'}`;
+      const turnDot = document.getElementById('humanTurnDot');
+      const promptEl = document.getElementById('humanPrompt');
+      const passBtn = document.getElementById('btnPass');
+      const hintBtn = document.getElementById('btnHint');
+
+      // Habilitar comentarios rápidos únicamente cuando sea tu turno activo
+      document.querySelectorAll('.quick-chat-btn').forEach(btn => {
+        btn.disabled = !isMyTurn;
+      });
+
+      if (matchData.status === 'finished') {
+        turnDot.className = 'w-3 h-3 rounded-full bg-amber-400 shrink-0';
+        promptEl.textContent = 'Partida finalizada.';
+        passBtn.disabled = true;
+        passBtn.className = 'w-full sm:w-auto px-4 py-2 rounded-lg font-bold text-sm bg-slate-700/60 text-slate-400 border border-slate-600/50 cursor-not-allowed transition';
+        hintBtn.classList.add('hidden');
+      } else if (isMyTurn) {
+        turnDot.className = 'w-3 h-3 rounded-full bg-emerald-400 animate-ping shrink-0';
+        if (playableCards.length > 0) {
+          promptEl.innerHTML = `<strong class="text-amber-300">¡Tu turno (${escapeHtml(me.name)})!</strong> Toca una carta iluminada.`;
+          passBtn.disabled = true;
+          passBtn.className = 'w-full sm:w-auto px-4 py-2 rounded-lg font-bold text-sm bg-slate-700/60 text-slate-400 border border-slate-600/50 cursor-not-allowed transition';
+          hintBtn.classList.remove('hidden');
+        } else {
+          promptEl.innerHTML = `<strong class="text-rose-300">Sin cartas jugables.</strong> Pulsa Yo Pacho.`;
+          passBtn.disabled = false;
+          passBtn.className = 'w-full sm:w-auto px-4 py-2 rounded-lg font-bold text-sm bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 text-white border border-rose-300/60 shadow-lg cursor-pointer transition active:scale-95';
+          hintBtn.classList.add('hidden');
+        }
+      } else {
+        const activePlayer = players[matchData.currentTurnIndex];
+        turnDot.className = 'w-3 h-3 rounded-full bg-amber-500/60 shrink-0';
+        promptEl.textContent = activePlayer ? `Turno de ${activePlayer.name}...` : 'Esperando...';
+        passBtn.disabled = true;
+        passBtn.className = 'w-full sm:w-auto px-4 py-2 rounded-lg font-bold text-sm bg-slate-700/60 text-slate-400 border border-slate-600/50 cursor-not-allowed transition';
+        hintBtn.classList.add('hidden');
+      }
+
+      const handEl = document.getElementById('playerHand');
+      handEl.innerHTML = myHand.map(card => {
+        const canPlay = isMyTurn && isCardPlayable(card, matchData);
+        return renderCardHTML(card, {
+          playable: canPlay,
+          disabled: isMyTurn && !canPlay
+        });
+      }).join('');
+    }
+
+    function highlightBestMove() {
+      const data = state.mode === 'online' ? state.roomData : state.localData;
+      if (!data) return;
+      const myIdx = (data.players || []).findIndex(p => p.id === state.myId);
+      if (myIdx === -1) return;
+      const best = chooseBestBotCard(data.players[myIdx], data);
+      if (!best) return;
+      const el = document.querySelector(`#playerHand [data-card-id="${best.id}"]`);
+      if (el) {
+        el.classList.add('ring-4', 'ring-sky-400', '-translate-y-4');
+        setTimeout(() => el.classList.remove('ring-4', 'ring-sky-400', '-translate-y-4'), 1200);
+      }
+    }
+
+    function chooseBestBotCard(bot, matchData) {
+      const hand = bot.hand || [];
+      const valid = hand.filter(c => isCardPlayable(c, matchData));
+      if (valid.length === 0) return null;
+      valid.sort((a, b) => Math.abs(Number(b.value) - 6) - Math.abs(Number(a.value) - 6));
+      return valid[0];
+    }
+
+    function scheduleOnlineBotTurn(data) {
+      clearTimeout(state.botTimer);
+      if (!data || data.status !== 'playing' || !state.roomRef) return;
+      const players = Array.isArray(data.players) ? data.players : [];
+      const me = players.find(p => p.id === state.myId);
+      if (!me || !me.isHost) return;
+
+      const activeBot = players[data.currentTurnIndex];
+      if (!activeBot || !activeBot.isBot) return;
+
+      state.botTimer = setTimeout(async () => {
+        const latest = state.roomData;
+        if (!latest || latest.status !== 'playing') return;
+        const currentBot = (latest.players || [])[latest.currentTurnIndex];
+        if (!currentBot || !currentBot.isBot || currentBot.id !== activeBot.id) return;
+
+        const chosen = chooseBestBotCard(currentBot, latest);
+        const payload = chosen
+          ? applyMoveToMatchState(latest, latest.currentTurnIndex, chosen.id)
+          : applyPassToMatchState(latest, latest.currentTurnIndex);
+
+        if (payload && state.roomRef) {
+          try {
+            await state.roomRef.update(payload);
+          } catch (err) {
+            console.error('Error ejecutando turno de bot en línea:', err);
+          }
+        }
+      }, 900);
+    }
+
+    function scheduleLocalBotTurn() {
+      clearTimeout(state.botTimer);
+      state.botTimer = setTimeout(() => {
+        const data = state.localData;
+        if (!data || data.status !== 'playing') return;
+        const bot = data.players[data.currentTurnIndex];
+        if (!bot || !bot.isBot) return;
+
+        const chosen = chooseBestBotCard(bot, data);
+        if (chosen) {
+          const payload = applyMoveToMatchState(data, data.currentTurnIndex, chosen.id);
+          Object.assign(state.localData, payload);
+          playSound(Number(chosen.value) === 6 ? 'six' : 'card');
+        } else {
+          const payload = applyPassToMatchState(data, data.currentTurnIndex);
+          Object.assign(state.localData, payload);
+          playSound('pass');
+        }
+
+        updateStatusBanner(data.lastAction);
+        renderGameTable(data);
+
+        if (data.status === 'finished') {
+          showVictoryModal(data);
+        } else if (data.players[data.currentTurnIndex].isBot) {
+          scheduleLocalBotTurn();
+        } else {
+          setTimeout(() => playSound('turn'), 180);
+        }
+      }, 850);
+    }
+
+    function scheduleOnlineBotTurn(data) {
+      clearTimeout(state.botTimer);
+      if (!data || data.status !== 'playing' || !state.roomRef) return;
+      const players = Array.isArray(data.players) ? data.players : [];
+      const currentBot = players[data.currentTurnIndex];
+      if (!currentBot || !currentBot.isBot) return;
+
+      // El anfitrión (o el primer jugador humano conectado si el anfitrión salió) ejecuta el turno de todos los bots
+      const activeHuman = players.find(p => !p.isBot && p.isHost) || players.find(p => !p.isBot);
+      if (!activeHuman || activeHuman.id !== state.myId) return;
+
+      state.botTimer = setTimeout(async () => {
+        const latest = state.roomData;
+        if (!latest || latest.status !== 'playing') return;
+        const botNow = (latest.players || [])[latest.currentTurnIndex];
+        if (!botNow || !botNow.isBot) return;
+
+        const chosen = chooseBestBotCard(botNow, latest);
+        const updatePayload = chosen
+          ? applyMoveToMatchState(latest, latest.currentTurnIndex, chosen.id)
+          : applyPassToMatchState(latest, latest.currentTurnIndex);
+
+        if (updatePayload) {
+          try {
+            await state.roomRef.update(updatePayload);
+          } catch (err) {
+            console.error('Error ejecutando turno de bot online:', err);
+          }
+        }
+      }, 850);
+    }
+
+    function showVictoryModal(matchData) {
+      playSound('win');
+      const players = [...(matchData.players || [])].sort((a, b) => {
+        const oa = a.finishedOrder || 99;
+        const ob = b.finishedOrder || 99;
+        if (oa !== ob) return oa - ob;
+        return (a.hand || []).length - (b.hand || []).length;
+      });
+
+      const winner = players[0];
+      const iWon = winner && winner.id === state.myId;
+      document.getElementById('victoryIcon').textContent = iWon ? '🏆' : '🎉';
+      document.getElementById('victoryTitle').textContent = iWon ? '¡GANASTE LA MESA!' : `¡GANÓ ${winner.name.toUpperCase()}!`;
+      document.getElementById('victorySubtitle').textContent = iWon
+        ? 'Te quedaste sin cartas antes que toda la familia.'
+        : `${winner.name} vació su mano primero.`;
+
+      const medals = ['🥇', '🥈', '🥉'];
+      document.getElementById('standingsList').innerHTML = players.map((p, idx) => `
+        <div class="flex items-center justify-between py-1 border-b border-white/10 last:border-none">
+          <div class="flex items-center gap-2">
+            <span>${medals[idx] || `#${idx + 1}`}</span>
+            <span>${p.avatar || '😎'}</span>
+            <span class="font-semibold text-white">${escapeHtml(p.name)}</span>
+          </div>
+          <span class="text-xs text-amber-200/80">${(p.hand || []).length === 0 ? 'Sin cartas' : `${p.hand.length} cartas`}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('victoryModal').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 7. MODALES Y MODO LOCAL SOLO VS BOTS
+    // ==========================================
+    function openLobbyModal() {
+      document.getElementById('lobbyModal').classList.remove('hidden');
+      document.getElementById('victoryModal').classList.add('hidden');
+      if (state.mode === 'online' && state.roomCode) {
+        document.getElementById('lobbyEntryView').classList.add('hidden');
+        document.getElementById('soloLocalView').classList.add('hidden');
+        document.getElementById('lobbyWaitingView').classList.remove('hidden');
+      } else {
+        backToLobbyEntry();
+      }
+    }
+
+    function backToLobbyEntry() {
+      document.getElementById('lobbyWaitingView').classList.add('hidden');
+      document.getElementById('soloLocalView').classList.add('hidden');
+      document.getElementById('lobbyEntryView').classList.remove('hidden');
+    }
+
+    function openSoloLocalConfig() {
+      initAudio();
+      document.getElementById('lobbyEntryView').classList.add('hidden');
+      document.getElementById('lobbyWaitingView').classList.add('hidden');
+      document.getElementById('soloLocalView').classList.remove('hidden');
+    }
+
+    function selectSoloCount(count) {
+      state.soloCount = count;
+      document.querySelectorAll('.solo-count-btn').forEach(btn => {
+        const active = Number(btn.dataset.count) === count;
+        btn.className = active
+          ? 'solo-count-btn py-2 px-1.5 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-center transition'
+          : 'solo-count-btn py-2 px-1.5 rounded-xl border border-amber-400/30 bg-black/30 text-center transition';
+      });
+    }
+
+    function selectSoloRule(rule) {
+      state.soloRule = rule;
+      document.getElementById('soloRuleOros5').className = rule === 'oros6'
+        ? 'py-2 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-xs font-semibold text-amber-200 transition'
+        : 'py-2 px-3 rounded-xl border border-amber-400/30 bg-black/30 text-xs font-medium text-amber-100/80 transition';
+      document.getElementById('soloRuleAny5').className = rule === 'any6'
+        ? 'py-2 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/30 text-xs font-semibold text-amber-200 transition'
+        : 'py-2 px-3 rounded-xl border border-amber-400/30 bg-black/30 text-xs font-medium text-amber-100/80 transition';
+    }
+
+    function startLocalSoloGame() {
+      initAudio();
+      clearTimeout(state.botTimer);
+      state.mode = 'local';
+
+      const nick = document.getElementById('inputNickname').value.trim() || state.myName || 'Tú';
+      state.myName = nick;
+
+      const players = [
+        {
+          id: state.myId,
+          name: nick,
+          avatar: state.myAvatar,
+          isBot: false,
+          isHost: true,
+          hand: [],
+          finishedOrder: 0,
+          lastMoveText: 'En mesa'
+        }
+      ];
+
+      for (let i = 1; i < state.soloCount; i++) {
+        const botInfo = FAMILY_BOTS[(i - 1) % FAMILY_BOTS.length];
+        players.push({
+          id: `local_bot_${i}`,
+          name: botInfo.name,
+          avatar: botInfo.avatar,
+          isBot: true,
+          isHost: false,
+          hand: [],
+          finishedOrder: 0,
+          lastMoveText: 'En mesa'
+        });
+      }
+
+      const dealt = dealCardsAndInitialTurn(players, state.soloRule);
+      playSound('shuffle');
+      state.localData = {
+        status: 'playing',
+        players: dealt.players,
+        board: dealt.board,
+        currentTurnIndex: dealt.currentTurnIndex,
+        forcedOpeningCard: dealt.forcedOpeningCard,
+        lastPlayedCardId: null,
+        lastAction: dealt.lastAction
+      };
+
+      document.getElementById('lobbyModal').classList.add('hidden');
+      document.getElementById('victoryModal').classList.add('hidden');
+      updateStatusBanner(state.localData.lastAction);
+      renderGameTable(state.localData);
+
+      if (state.localData.players[state.localData.currentTurnIndex].isBot) {
+        scheduleLocalBotTurn();
+      }
+    }
+
+    function openRulesModal() {
+      document.getElementById('rulesModal').classList.remove('hidden');
+    }
+
+    function closeRulesModal() {
+      document.getElementById('rulesModal').classList.add('hidden');
+    }
+
+    // Inicialización al cargar la página
+    (function initApp() {
+      if (state.myName) {
+        document.getElementById('inputNickname').value = state.myName;
+      }
+      selectAvatar(state.myAvatar);
+      checkUrlRoomParam();
+
+      const statusText = document.getElementById('firebaseStatusText');
+      const statusDot = document.getElementById('firebaseStatusDot');
+      if (db) {
+        statusText.textContent = 'En vivo';
+        statusDot.className = 'w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400';
+      } else {
+        statusText.textContent = 'Local';
+        statusDot.className = 'w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-amber-400';
+      }
+    })();
+  </script>
+</body>
+</html>
